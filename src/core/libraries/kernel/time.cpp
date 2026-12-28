@@ -257,17 +257,9 @@ s32 PS4_SYSV_ABI posix_clock_gettime(u32 clock_id, OrbisKernelTimespec* ts) {
         ts->tv_nsec = ru.ru_utime.tv_usec * 1000;
         return 0;
     }
-    case ORBIS_CLOCK_PROF: {
-        rusage ru;
-        const auto res = getrusage(RUSAGE_SELF, &ru);
-        if (res < 0) {
-            SetPosixErrno(EFAULT);
-            return -1;
-        }
-        ts->tv_sec = ru.ru_stime.tv_sec;
-        ts->tv_nsec = ru.ru_stime.tv_usec * 1000;
-        return 0;
-    }
+    case ORBIS_CLOCK_PROF:
+        pclock_id = CLOCK_PROCESS_CPUTIME_ID;
+        break;
     default:
         SetPosixErrno(EFAULT);
         return -1;
@@ -275,12 +267,12 @@ s32 PS4_SYSV_ABI posix_clock_gettime(u32 clock_id, OrbisKernelTimespec* ts) {
 
     timespec t{};
     const auto result = clock_gettime(pclock_id, &t);
-    ts->tv_sec = t.tv_sec;
-    ts->tv_nsec = t.tv_nsec;
     if (result < 0) {
         SetPosixErrno(errno);
         return -1;
     }
+    ts->tv_sec = t.tv_sec;
+    ts->tv_nsec = t.tv_nsec;
     return 0;
 #endif
 }
@@ -369,18 +361,25 @@ s32 PS4_SYSV_ABI posix_clock_getres(u32 clock_id, OrbisKernelTimespec* res) {
         pclock_id = CLOCK_MONOTONIC;
 #endif
         break;
+    case ORBIS_CLOCK_THREAD_CPUTIME_ID:
+        pclock_id = CLOCK_THREAD_CPUTIME_ID;
+        break;
+    case ORBIS_CLOCK_PROF:
+        pclock_id = CLOCK_PROCESS_CPUTIME_ID;
+        break;
     default:
-        UNREACHABLE();
+        SetPosixErrno(EINVAL);
+        return -1;
     }
 
     timespec t{};
     const auto result = clock_getres(pclock_id, &t);
-    res->tv_sec = t.tv_sec;
-    res->tv_nsec = t.tv_nsec;
     if (result < 0) {
         SetPosixErrno(errno);
         return -1;
     }
+    res->tv_sec = t.tv_sec;
+    res->tv_nsec = t.tv_nsec;
     return 0;
 #endif
 }
