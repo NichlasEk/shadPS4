@@ -182,8 +182,9 @@ std::optional<std::filesystem::path> HostFsBackend::ResolveCaseInsensitive(
 
         const std::string part_low = Common::ToLower(part_str);
         bool found = false;
-        for (const auto& entry : std::filesystem::directory_iterator(current, ec)) {
-            const auto name = entry.path().filename();
+        for (std::filesystem::directory_iterator it(current, ec), end; !ec && it != end;
+             it.increment(ec)) {
+            const auto name = it->path().filename();
             if (Common::ToLower(name.string()) != part_low) {
                 continue;
             }

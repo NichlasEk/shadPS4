@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <system_error>
 #include <unordered_set>
 #include "common/assert.h"
 #include "common/string_util.h"
@@ -267,8 +268,10 @@ std::filesystem::path MntPoints::GetHostPath(std::string_view path, bool* is_rea
                 }
                 const auto part_low = Common::ToLower(part.string());
                 bool found_match = false;
-                for (const auto& path : std::filesystem::directory_iterator(current_path)) {
-                    const auto candidate = path.path().filename();
+                std::error_code ec;
+                for (std::filesystem::directory_iterator it(current_path, ec), end;
+                     !ec && it != end; it.increment(ec)) {
+                    const auto candidate = it->path().filename();
                     const auto filename = Common::ToLower(candidate.string());
                     // Check if a filename matches in case insensitive manner.
                     if (filename != part_low) {
