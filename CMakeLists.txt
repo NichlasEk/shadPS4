@@ -851,6 +851,8 @@ set(CORE src/core/aerolib/stubs.cpp
          src/core/file_sys/devices/logger.cpp
          src/core/file_sys/devices/logger.h
          src/core/file_sys/devices/nop_device.h
+         src/core/file_sys/devices/null_device.cpp
+         src/core/file_sys/devices/null_device.h
          src/core/file_sys/devices/console_device.cpp
          src/core/file_sys/devices/console_device.h
          src/core/file_sys/devices/deci_tty_device.cpp

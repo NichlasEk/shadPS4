@@ -13,7 +13,7 @@
 #include "core/file_sys/devices/console_device.h"
 #include "core/file_sys/devices/deci_tty_device.h"
 #include "core/file_sys/devices/logger.h"
-#include "core/file_sys/devices/nop_device.h"
+#include "core/file_sys/devices/null_device.h"
 #include "core/file_sys/devices/random_device.h"
 #include "core/file_sys/devices/rng_device.h"
 #include "core/file_sys/devices/srandom_device.h"
@@ -62,7 +62,7 @@ static std::map<std::string, FactoryDevice> available_device = {
     {"/dev/deci_stdout", GET_DEVICE_FD(1)},
     {"/dev/deci_stderr", GET_DEVICE_FD(2)},
 
-    {"/dev/null", GET_DEVICE_FD(0)}, // fd0 (stdin) is a nop device
+    {D::NullDevice::Path, &D::NullDevice::Create},
 
     {"/dev/urandom",  &D::URandomDevice::Create },
     {"/dev/random",   &D::RandomDevice::Create },
@@ -76,6 +76,10 @@ static std::map<std::string, FactoryDevice> available_device = {
 };
 
 namespace Libraries::Kernel {
+
+static bool MatchesDevice(std::string_view path, std::string_view prefix) {
+    return prefix == D::NullDevice::Path ? path == prefix : path.starts_with(prefix);
+}
 
 s32 PS4_SYSV_ABI open(const char* raw_path, s32 flags, u16 mode) {
     LOG_INFO(Kernel_Fs, "path = {} flags = {:#x} mode = {:#o}", raw_path, flags, mode);
@@ -116,12 +120,16 @@ s32 PS4_SYSV_ABI open(const char* raw_path, s32 flags, u16 mode) {
     }
 
     std::string_view path{raw_path};
+    if (path == D::NullDevice::Path && (directory || (create && excl))) {
+        *__Error() = directory ? POSIX_ENOTDIR : POSIX_EEXIST;
+        return -1;
+    }
     u32 handle = h->CreateHandle();
     auto* file = h->GetFile(handle);
 
     if (path.starts_with("/dev/")) {
         for (const auto& [prefix, factory] : available_device) {
-            if (path.starts_with(prefix)) {
+            if (MatchesDevice(path, prefix)) {
                 file->is_opened = true;
                 file->type = Core::FileSys::FileType::Device;
                 file->m_guest_name = path;
@@ -669,6 +677,14 @@ s32 PS4_SYSV_ABI posix_access(const char* path, s32 mode) {
         return -1;
     }
 
+    if (std::string_view{path} == D::NullDevice::Path) {
+        constexpr s32 Execute = 1;
+        if ((mode & ~7) || (mode & Execute)) {
+            *__Error() = (mode & ~7) ? POSIX_EINVAL : POSIX_EACCES;
+            return -1;
+        }
+        return ORBIS_OK;
+    }
     auto* mnt = Common::Singleton<Core::FileSys::MntPoints>::Instance();
     const bool is_dir = mnt->IsDirectory(path);
     const bool is_file = !is_dir && mnt->Exists(path);
@@ -688,6 +704,14 @@ s32 PS4_SYSV_ABI posix_stat(const char* path, OrbisKernelStat* sb) {
     if (strlen(path) > 255) {
         *__Error() = POSIX_ENAMETOOLONG;
         return -1;
+    }
+    if (std::string_view{path} == D::NullDevice::Path) {
+        if (!sb) {
+            *__Error() = POSIX_EFAULT;
+            return -1;
+        }
+        D::NullDevice::GetStat(*sb);
+        return ORBIS_OK;
     }
     auto* mnt = Common::Singleton<Core::FileSys::MntPoints>::Instance();
     const auto path_name = mnt->GetHostPath(path);
@@ -776,7 +800,7 @@ s32 PS4_SYSV_ABI sceKernelCheckReachability(const char* path) {
     auto* mnt = Common::Singleton<Core::FileSys::MntPoints>::Instance();
     std::string_view guest_path{path};
     for (const auto& prefix : available_device | std::views::keys) {
-        if (guest_path.starts_with(prefix)) {
+        if (MatchesDevice(guest_path, prefix)) {
             return ORBIS_OK;
         }
     }
